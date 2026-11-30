@@ -1,0 +1,363 @@
+---
+title: "Structural Equation Modeling in R: Study Note"
+author: "Willy Su"
+date: today
+format:
+  html:
+    toc: true
+    toc-title: "Contents"
+    toc-depth: 3
+    number-sections: true
+    smooth-scroll: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Introduction
+
+This study note introduces structural equation modeling (SEM) using R and lavaan. SEM extends regression and CFA by combining equations for relationships among variables with models of how constructs are measured. The examples follow the UCLA seminar and examine student achievement.
+
+# Data and Software
+
+```{r}
+library(lavaan)
+dat <- read.csv("https://stats.idre.ucla.edu/wp-content/uploads/2021/02/worland5.csv")
+str(dat)
+head(dat)
+dim(dat)
+round(cov(dat), 2)
+round(cor(dat), 2)
+```
+
+The data contain 500 students and nine observed variables. Adjustment is measured by motivation (motiv), harmony (harm), and stability (stabi). Risk is measured by negative parental psychology (ppsych), socioeconomic status (ses), and verbal IQ (verbal). Achievement is measured by reading (read), arithmetic (arith), and spelling (spell).
+
+The population covariance matrix $\Sigma$ is unknown. The sample covariance matrix $S$ estimates it using the observed data. The model-implied matrix $\Sigma(\theta)$ is calculated from model parameters. SEM evaluates how closely the model reproduces the observed covariance structure. Motivation and harmony are positively related, while motivation and negative parental psychology are negatively related.
+
+# SEM Concepts
+
+| Term | Meaning and example |
+|---|---|
+| Observed variable | Directly recorded variable, such as motiv. |
+| Latent variable | Unobserved construct, such as adjust. |
+| Exogenous variable | Variable not predicted by another variable in the structural model, such as risk. |
+| Endogenous variable | Variable predicted in the model, such as achieve. |
+| Indicator | Observed measure of a factor, such as read. |
+| Factor | Latent construct measured by indicators, such as achievement. |
+| Loading | Relationship between achievement and reading. |
+| Regression path | Predictive relationship, such as adjustment to achievement. |
+| Measurement model | Connects factors with their indicators. |
+| Structural model | Specifies predictive relationships among variables. |
+| Residual | Unexplained part of an outcome, such as reading after accounting for motivation. |
+| Intercept | Expected reading score when its predictors equal zero. |
+| Covariance | Joint variation, such as between motivation and harmony. |
+
+Rectangles represent observed variables and ovals represent latent factors. Single-headed arrows represent directional relationships; double-headed arrows represent variances or covariances.
+
+The structural equation can be written as $\eta = B\eta + \Gamma\xi + \zeta$, where $\eta$ represents endogenous factors, $\xi$ represents exogenous factors, and $\zeta$ represents disturbances. $\Gamma$ connects exogenous to endogenous factors, while $B$ connects endogenous factors. In measurement models, $\Lambda$ contains factor loadings.
+
+# lavaan Syntax
+
+| Operator | Meaning | Example |
+|---|---|---|
+| `~` | Regression arrow | `read ~ motiv` |
+| `=~` | Factor-to-indicator arrow | `adjust =~ motiv + harm + stabi` |
+| `~~` | Double-headed covariance or variance arrow | `motiv ~~ harm` |
+| `~1` | Mean or intercept | `read ~ 1` |
+| `1*` | Fix a parameter to one | `adjust =~ 1*motiv` |
+| `NA*` | Free a parameter otherwise fixed | `adjust =~ NA*motiv` |
+| `a*` | Assign a parameter label | `adjust =~ a*motiv` |
+
+# Regression and Path Analysis
+
+## Simple Regression
+
+```{r}
+fit_lm <- lm(read ~ motiv, data = dat)
+summary(fit_lm)
+m1 <- 'read ~ 1 + motiv
+       motiv ~~ motiv'
+fit_lavaan <- sem(m1, data = dat)
+summary(fit_lavaan)
+```
+
+Both approaches estimate a slope of about 0.53: a one-unit increase in motivation predicts a 0.53-unit increase in reading. The intercept is approximately zero because the variables are centered. The residual variance is about 72.05 with lm and 71.77 with lavaan; the predictor variance in lavaan is about 99.8. Least squares minimizes squared residuals, while maximum likelihood maximizes the likelihood. Their variance estimates use different denominators. The SEM has zero degrees of freedom because all available moments are reproduced.
+
+## Multiple Regression
+
+```{r}
+m2 <- 'read ~ 1 + ppsych + motiv
+       ppsych ~~ motiv'
+fit2 <- sem(m2, data = dat)
+summary(fit2)
+```
+
+Reading is endogenous; motivation and parental psychology are exogenous and covary. The two regression slopes are approximately 0.461 and -0.275 respectively. Reading's residual variance is about 64.71. The model has nine free parameters and zero degrees of freedom.
+
+## Multivariate Regression
+
+```{r}
+# Default residual covariance
+m3a <- 'read ~ 1 + ppsych + motiv
+        arith ~ 1 + motiv'
+fit3a <- sem(m3a, data = dat)
+summary(fit3a)
+# Remove residual covariance
+m3d <- 'read ~ 1 + ppsych + motiv
+        arith ~ 1 + motiv
+        read ~~ 0*arith'
+fit3d <- sem(m3d, data = dat)
+summary(fit3d)
+# Both predictors explain both outcomes
+m3e <- 'read ~ 1 + ppsych + motiv
+        arith ~ 1 + ppsych + motiv'
+fit3e <- sem(m3e, data = dat)
+summary(fit3e)
+```
+
+In all three models, reading and arithmetic are endogenous; parental psychology and motivation are exogenous, with their covariance accounted for as fixed sample information. Models 3A and 3D have three regression paths, while 3E adds parental psychology as a predictor of arithmetic. Model 3A estimates a positive residual covariance between reading and arithmetic; 3D fixes it to zero, substantially worsening fit. Model 3E estimates that covariance and all four regression paths.
+
+```{r}
+# Compare parameter counts and residual variances
+fits <- list(M3A = fit3a, M3D = fit3d, M3E = fit3e)
+round(t(sapply(fits, function(f) fitMeasures(f, c("npar", "df")))), 3)
+round(sapply(fits, function(f) diag(lavInspect(f, "est")$theta)[1:2]), 3)
+```
+
+Multiple regression has one outcome, multivariate regression has several outcomes, and SEM can also include relationships among outcomes and latent variables.
+
+## Path Analysis
+
+```{r}
+m4a <- 'read ~ 1 + ppsych + motiv
+        arith ~ 1 + motiv + read'
+fit4a <- sem(m4a, data = dat)
+summary(fit4a, standardized = TRUE)
+```
+
+```{mermaid}
+flowchart LR
+  P[ppsych] --> R[read]
+  M[motiv] --> R
+  M --> A[arith]
+  R --> A
+```
+
+The diagram shows regression paths only. Parental psychology negatively predicts reading, and motivation positively predicts reading and arithmetic. Reading also predicts arithmetic (about 0.573), controlling for motivation. Parental psychology and motivation covary. Reading can transmit an indirect relationship from motivation or parental psychology to arithmetic. Residual variances represent unexplained variation in both outcomes.
+
+# Model-Fit Statistics
+
+```{r}
+fit_table <- function(f) {
+  round(fitMeasures(f, c("chisq", "df", "pvalue", "cfi", "tli", "rmsea", "baseline.chisq", "baseline.df")), 3)
+}
+rbind(M3A = fit_table(fit3a), M3D = fit_table(fit3d), M3E = fit_table(fit3e), M4A = fit_table(fit4a))
+```
+
+Chi-square tests exact fit. CFI and TLI compare model fit with a baseline independence model; values near 1 are preferred. RMSEA measures approximate misfit per degree of freedom; smaller values are preferred. Common guidelines are CFI and TLI near .95 and RMSEA near .06, but these are not strict rules. Model 4A has chi-square approximately 4.87 with one degree of freedom (p = .027); exact fit is rejected, although comparative fit may be favorable. RMSEA can be sensitive when degrees of freedom are small. Model 3D fits much worse than 3A.
+
+A saturated model reproduces all sample moments. A just-identified model has zero degrees of freedom and uniquely estimable parameters. An over-identified model has positive degrees of freedom and can be tested if identified. An under-identified model lacks sufficient information to estimate all parameters uniquely. Negative degrees of freedom imply under-identification. Zero degrees of freedom do not prove that a theory is correct.
+
+# Modification Indices
+
+```{r}
+modindices(fit4a, sort = TRUE)
+```
+
+A modification index estimates the decrease in chi-square if one fixed parameter is freed, corresponding to one degree of freedom. EPC estimates the expected parameter change. A large index alone is not a reason to add a path: theory must support the change, and data-driven changes can overfit the sample.
+
+```{r}
+# UCLA's modified path model
+m4b <- 'read ~ 1 + ppsych + motiv
+        arith ~ 1 + motiv + read + ppsych'
+fit4b <- sem(m4b, data = dat)
+summary(fit4b, fit.measures = TRUE)
+```
+
+Adding the parental psychology to arithmetic path produces a saturated model. This illustrates improved statistical fit, not proof of the new relationship.
+
+# Measurement Model
+
+```{r}
+measurement_model <- 'adjust =~ motiv + harm + stabi
+                      risk =~ ppsych + ses + verbal
+                      achieve =~ read + arith + spell'
+fit_measurement <- cfa(measurement_model, data = dat)
+summary(fit_measurement, fit.measures = TRUE, standardized = TRUE)
+```
+
+```{mermaid}
+flowchart LR
+  A([Adjustment]) --> M[motiv] & H[harm] & S[stabi]
+  R([Risk]) --> P[ppsych] & E[ses] & V[verbal]
+  C([Achievement]) --> D[read] & T[arith] & L[spell]
+```
+
+The nine rectangles are indicators; the three rounded nodes are factors. Each loading describes the relationship between its factor and indicator. The first loading of each factor is fixed to one to establish its scale. Residual variances represent indicator variation not explained by factors. Unlike structural regression, CFA does not specify directional paths between factors. Factor covariances are freely estimated.
+
+```{r}
+# Standardized loadings and model fit
+subset(standardizedSolution(fit_measurement), op == "=~")
+fit_table(fit_measurement)
+```
+
+The fit should be judged jointly from chi-square, CFI, TLI and RMSEA. The standardized loadings show how strongly each indicator represents its factor, with negative signs indicating an inverse relationship. In particular, SES and verbal IQ are expected to load in the opposite direction to negative parental psychology.
+
+# Structural Regression Model
+
+## One Endogenous Factor
+
+```{r}
+structural_model <- paste(measurement_model, 'achieve ~ adjust + risk', sep = '\n')
+fit_structural <- sem(structural_model, data = dat)
+summary(fit_structural, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+```
+
+```{mermaid}
+flowchart LR
+  A([Adjustment]) --> C([Achievement])
+  R([Risk]) --> C
+  A <--> R
+```
+
+Adjustment and risk are exogenous factors; achievement is endogenous. The paths estimate each predictor's association with achievement while holding the other constant. The covariance between adjustment and risk describes their relationship. Achievement's residual variance is the part not explained by the two predictors. Factor loadings still describe measurement relationships, not structural effects.
+
+## Two Endogenous Factors
+
+```{r}
+model_two <- paste(measurement_model, '
+  adjust ~ a*risk
+  achieve ~ b*adjust + c*risk
+  indirect := a*b
+  total := c + a*b', sep = '\n')
+fit_two <- sem(model_two, data = dat)
+summary(fit_two, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+```
+
+```{mermaid}
+flowchart LR
+  R([Risk]) -->|a| A([Adjustment])
+  A -->|b| C([Achievement])
+  R -->|c| C
+```
+
+Risk is exogenous; adjustment and achievement are endogenous. The Gamma matrix contains the paths from risk to adjustment and achievement. The B matrix contains the path from adjustment to achievement. The direct effect of risk is c, the indirect effect is a times b, and the total effect is their sum. These are model-based associations and do not establish causality.
+
+```{r}
+subset(standardizedSolution(fit_structural), op == "~")
+subset(parameterEstimates(fit_two, standardized = TRUE), op %in% c("~", ":="))
+rbind(Measurement = fit_table(fit_measurement), Structural = fit_table(fit_structural), Two_endogenous = fit_table(fit_two))
+```
+
+# Practice Questions and Answers
+
+1. **What is structural equation modeling?**
+
+   SEM is a framework for estimating relationships among observed and latent variables in a single model.
+
+2. **Which statistical models can be treated as special cases of SEM?**
+
+   Simple regression, multiple regression, multivariate regression, path analysis, CFA, and structural regression.
+
+3. **What is the difference between an observed variable and a latent variable?**
+
+   An observed variable is recorded directly, such as motiv. A latent variable is inferred from indicators, such as adjustment.
+
+4. **What is the difference between an exogenous variable and an endogenous variable?**
+
+   An exogenous variable has no incoming structural regression path. An endogenous variable is predicted by another variable in the model.
+
+5. **What is the difference between a measurement model and a structural model?**
+
+   A measurement model connects factors with indicators. A structural model specifies predictive relationships among variables.
+
+6. **What does the `~` operator mean in lavaan?**
+
+   It specifies regression, such as `read ~ motiv`.
+
+7. **What does the `=~` operator mean?**
+
+   It defines a latent factor using observed indicators.
+
+8. **What does the `~~` operator mean?**
+
+   It specifies a variance when the variables are identical and a covariance when they differ.
+
+9. **What is the difference between a regression path and a factor loading?**
+
+   A regression path represents prediction, while a loading describes the relationship between a factor and its indicator.
+
+10. **What is the difference between a sample covariance matrix and a model-implied covariance matrix?**
+
+    The sample matrix is calculated from data. The model-implied matrix is generated from estimated model parameters.
+
+11. **Why does the `cov()` function produce a sample covariance matrix rather than a population covariance matrix?**
+
+    It uses the available sample and divides centered cross-products by N minus one to estimate population covariance.
+
+12. **What is the difference between multiple regression and multivariate regression?**
+
+    Multiple regression predicts one outcome with several predictors. Multivariate regression predicts several outcomes jointly.
+
+13. **Why are some models saturated?**
+
+    They contain enough independently estimable parameters to reproduce all observed moments exactly.
+
+14. **What does it mean when a model has zero degrees of freedom?**
+
+    There are no remaining restrictions for testing overall fit. If identified, the model is just-identified.
+
+15. **What does it mean when a model has negative degrees of freedom?**
+
+    There are more free parameters than available independent moments, so the model is under-identified.
+
+16. **What is the difference between the Gamma and B matrices?**
+
+    Gamma represents exogenous-to-endogenous paths, whereas B represents paths between endogenous variables.
+
+17. **What is a modification index?**
+
+    It approximates the reduction in chi-square from freeing one fixed parameter.
+
+18. **Why should researchers not automatically follow modification-index recommendations?**
+
+    Changes without theoretical support can overfit the data and fail to replicate.
+
+19. **What is the difference between a direct effect and an indirect effect?**
+
+    A direct effect connects predictor and outcome without a mediator. An indirect effect passes through another variable, such as risk through adjustment to achievement.
+
+20. **Which paths in the structural model are theoretically most important?**
+
+    The adjustment-to-achievement and risk-to-achievement paths address the main research purpose. The risk-to-adjustment path also matters in the mediation model.
+
+21. **How should the fit of the measurement model be evaluated?**
+
+    Evaluate chi-square, CFI, TLI, RMSEA, factor loadings, and residual variances together.
+
+22. **How should the fit of the structural model be evaluated?**
+
+    Examine the same global fit indices along with the direction, size, and statistical significance of structural paths and explained variance.
+
+23. **What conclusions can be drawn from the standardized estimates?**
+
+    They express associations in standard deviation units and allow comparisons of relative path magnitudes. The signs indicate the direction of relationships.
+
+24. **What limitations should be considered when interpreting this SEM?**
+
+    Model fit does not establish causality. Results depend on the measurement quality, model assumptions, sample, and theoretical specification.
+
+# Summary of Important Lessons
+
+SEM combines regression and measurement models. Identification and degrees of freedom determine whether a model can be tested. Model fit should be evaluated using several statistics rather than one index. Modification indices require theoretical justification. Direct and indirect relationships can be estimated together, but they do not by themselves establish causality.
+
+# References
+
+UCLA Statistical Methods and Data Analytics. n.d. “Introduction to Structural Equation Modeling (SEM) in R with lavaan.” Accessed November 30, 2026. <https://stats.oarc.ucla.edu/r/seminars/rsem/>.
+
+# Appendix: Publication Links
+
+- [GitHub Repository](PASTE_GITHUB_REPOSITORY_LINK_HERE)
+- [GitHub Pages Website](PASTE_GITHUB_PAGES_LINK_HERE)
