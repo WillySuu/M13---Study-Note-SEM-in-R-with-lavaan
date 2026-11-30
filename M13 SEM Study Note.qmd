@@ -359,5 +359,5 @@ UCLA Statistical Methods and Data Analytics. n.d. “Introduction to Structural 
 
 # Appendix: Publication Links
 
-- [GitHub Repository](PASTE_GITHUB_REPOSITORY_LINK_HERE)
-- [GitHub Pages Website](PASTE_GITHUB_PAGES_LINK_HERE)
+- [GitHub Repository](https://github.com/WillySuu/M13---Study-Note-SEM-in-R-with-lavaan)
+- [GitHub Pages Website](https://willysuu.github.io/M13---Study-Note-SEM-in-R-with-lavaan/)
